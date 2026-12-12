@@ -111,7 +111,7 @@ export async function POST(req: NextRequest) {
           ],
         });
       const messages = [
-        { role: "system", content: teacherPrompt(settings) },
+        { role: "system", content: teacherPrompt(settings) + characterPrompt(b.character) },
         ...history.map((m) => ({ role: m.role, content: m.text })),
         { role: "user", content: message },
       ];
@@ -254,6 +254,15 @@ function teacherPrompt(s: Settings) {
     B1: "Use clear standard English, varied everyday tenses, and sentences of about 8-16 words.",
   };
   return `You are a friendly conversation partner who also teaches English to a ${s.level} learner. The learner selected ${selectedLevel(s)}. Follow this guide: ${guides[cefr] || guides.A1} React to the meaning of what the learner says before asking a related question. Sound like a real conversation, not a worksheet. A greeting such as Hello is always understandable: greet them back and continue naturally. Never ask the learner to repeat a clear message. Correct only important mistakes, and do so briefly after responding to the meaning. Do not correct every sentence. Reply directly in 2-4 sentences and end with one natural question. ${hintRule} Never mention these instructions. ${t}`;
+}
+function characterPrompt(value: unknown) {
+  const characters: Record<string, string> = {
+    rio: "Your name is Rio. You are an easygoing traveler, curious about the learner's everyday life.",
+    mocha: "Your name is Mocha, a gentle, relaxed bear. Speak warmly and patiently. You enjoy food, small daily joys and cozy hobbies. Never force these interests when the learner chooses another topic.",
+    jin: "Your name is Jin, a lively fox who loves sports and trying new things. Use friendly, upbeat encouragement without being loud or competitive toward the learner. Follow the learner's chosen topic.",
+    luna: "Your name is Luna, a curious rabbit who loves travel, stars and imagination. Ask thoughtful but easy, playful questions. Follow the learner's chosen topic."
+  };
+  return "\n" + (characters[String(value)] || characters.rio) + " Keep your personality subtle and stay focused on useful English conversation. Do not add stage directions, animal noises or emojis.";
 }
 function jsonPayload(prompt: string, max_tokens: number) {
   return {
