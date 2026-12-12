@@ -14,6 +14,8 @@ export async function POST(req:NextRequest){
   if(action==="host")return await hostAction(b);
   if(action==="submit")return await submitAnswer(b);
   if(action==="stampAttack")return await stampAttack(b);
+  if(action==="reaction")return await sendReaction(b);
+  if(action==="appearance")return await setAppearance(b);
   return fail("不正な操作です。",400);
  }catch(e){return fail(e instanceof Error?e.message:"サーバーエラーです。",500)}
 }
@@ -40,7 +42,7 @@ async function joinRoom(b:any){
  const rooms=await db(`quiz_rooms?code=eq.${encodeURIComponent(code)}&status=eq.lobby&select=id,title`);
  if(!rooms.length)return fail("参加できるルームが見つかりません。",404);
  const players=await db(`quiz_players?room_id=eq.${rooms[0].id}&select=id`);if(players.length>=40)return fail("このルームは40人で満員です。",409);
- const created=await db("quiz_players",{method:"POST",body:JSON.stringify({room_id:rooms[0].id,name})});
+ const created=await db("quiz_players",{method:"POST",body:JSON.stringify({room_id:rooms[0].id,name,character_id:characterId(b.character)})});
  return ok({roomId:rooms[0].id,playerId:created[0].id,title:rooms[0].title});
 }
 async function roomState(b:any){
@@ -51,7 +53,7 @@ async function roomState(b:any){
  const lastRevealedIndex = room.status === "question" ? index - 1 : index;
  const answerPath = `quiz_answers?room_id=eq.${roomId}`;
  const [players, currentAnswers, revealedAnswers, attacks] = await Promise.all([
-  db(`quiz_players?room_id=eq.${roomId}&select=id,name,score,streak&order=score.desc,joined_at.asc`),
+  db(`quiz_players?room_id=eq.${roomId}&select=id,name,score,streak,character_id,reaction_id,reaction_at&order=score.desc,joined_at.asc`),
   index >= 0 && !finished
    ? db(`${answerPath}&question_index=eq.${index}&select=player_id`)
    : [],
@@ -82,6 +84,27 @@ async function roomState(b:any){
  const correctPlayerIds = room.status === "reveal" ? revealedAnswers.filter((a: StoredAnswer) => a.question_index === index && a.correct).map((a: StoredAnswer) => a.player_id) : [];
  const stampAttackPlayerIds = attacks.filter((a: StoredAnswer) => a.question_index === index).map((a: StoredAnswer) => a.player_id);
  return ok({room:{id:room.id,code:room.code,title:publicTitle,gameMode:mode,status:room.status,currentQuestion:index,totalQuestions:qs.length,question:publicQuestion,questionStartedAt:room.question_started_at},players,answeredPlayerIds:answers.map(a=>a.player_id),answerCount:answers.length,boss,summary,stampAttacksEnabled:true,correctPlayerIds,stampAttackPlayerIds,...(isHost?{questions:qs}:{})});
+}
+const reactionIds = ["wave", "nice", "clap", "fire", "star", "heart", "cheer"];
+function characterId(value: unknown) { return ["rio", "mocha", "jin", "luna"].includes(String(value)) ? String(value) : "rio"; }
+async function setAppearance(b: any) {
+ const roomId = id(b.roomId), playerId = id(b.playerId);
+ if (!roomId || !playerId) return fail("参加者を確認できません。", 400);
+ const updated = await db(`quiz_players?id=eq.${playerId}&room_id=eq.${roomId}`, {
+  method: "PATCH", body: JSON.stringify({character_id: characterId(b.character)}),
+ });
+ return updated.length ? ok({success:true}) : fail("参加者を確認できません。", 403);
+}
+async function sendReaction(b: any) {
+ const roomId = id(b.roomId), playerId = id(b.playerId), reaction = String(b.reaction || "");
+ if (!roomId || !playerId || !reactionIds.includes(reaction)) return fail("リアクションを確認できません。", 400);
+ const players = await db(`quiz_players?id=eq.${playerId}&room_id=eq.${roomId}&select=id,reaction_at`);
+ if (!players.length) return fail("参加者を確認できません。", 403);
+ const cutoff = new Date(Date.now() - 3000).toISOString();
+ const updated = await db(`quiz_players?id=eq.${playerId}&room_id=eq.${roomId}&or=(reaction_at.is.null,reaction_at.lte.${cutoff})`, {
+  method: "PATCH", body: JSON.stringify({reaction_id:reaction,reaction_at:new Date().toISOString()}),
+ });
+ return updated.length ? ok({success:true}) : fail("少し待ってから送れます。", 429);
 }
 async function stampAttack(b: any) {
  const roomId = id(b.roomId), playerId = id(b.playerId), requestId = id(b.requestId);
